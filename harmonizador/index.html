@@ -96,7 +96,8 @@ audio{width:100%;margin-top:12px}
       <div class="field" style="margin-top:10px"><label for="leadg">Volumen de la voz principal</label><input type="range" id="leadg" min="0" max="1" step="0.05" value="0.9"></div>
       <label class="opt"><input type="checkbox" id="exact" checked>Afinar exactamente las voces añadidas</label>
       <label class="opt"><input type="checkbox" id="tune">Afinar también la voz principal</label>
-      <label class="opt"><input type="checkbox" id="solo">Escuchar cada voz por separado (una tras otra)</label>
+      <div class="field" style="margin-top:6px"><label for="listen">Qué escuchar</label>
+        <select id="listen"><option value="mix">Todo junto (tu voz + armonía)</option><option value="harm">Solo la armonía (sin tu voz)</option><option value="sep">Cada voz por separado, una tras otra</option></select></div>
       <div class="row" style="margin-top:10px">
         <button class="main" id="go" type="button" disabled>Generar armonía</button>
         <button id="dl" type="button" disabled>Descargar WAV</button>
@@ -205,10 +206,10 @@ function synthVoice(shift){
 
 /* ---------- Mezcla ---------- */
 async function render(){
-  const sc=scale(),vs=active(),N=audio.length,synth=$('sound').value==='synth',solo=$('solo').checked;
+  const sc=scale(),vs=active(),N=audio.length,synth=$('sound').value==='synth',listen=$('listen').value,solo=listen==='sep';
+  if(listen==='harm'&&!vs.length)throw new Error('elige al menos una voz para escuchar solo la armonía.');
   const parts=[];
-  const lead=$('tune').checked?psola(audio,shiftTrack(0,sc,true),1):audio;
-  parts.push({y:lead,g:+$('leadg').value,pan:0,d:0});
+  if(listen!=='harm'){const lead=$('tune').checked?psola(audio,shiftTrack(0,sc,true),1):audio;parts.push({y:lead,g:+$('leadg').value,pan:0,d:0})}
   for(let i=0;i<vs.length;i++){
     status(`Generando ${vs[i].name}… (${i+1}/${vs.length})`);await tick();
     const v=vs[i],sh=shiftTrack(v.steps,sc,$('exact').checked);
@@ -221,7 +222,7 @@ async function render(){
     for(let i=0;i<N;i++){const j=base+i+p.d;if(j>=T)break;const s=p.y[i];L[j]+=s*gl;R[j]+=s*gr}});
   let pk=1e-9;for(let i=0;i<T;i++)pk=Math.max(pk,Math.abs(L[i]),Math.abs(R[i]));
   const k=.95/pk;for(let i=0;i<T;i++){L[i]*=k;R[i]*=k}
-  return {L,R,solo,segs,N,gap};
+  return {L,R,solo,segs,N,gap,listen};
 }
 function wav(L,R){
   const n=L.length,b=new ArrayBuffer(44+n*4),d=new DataView(b),w=(o,s)=>{for(let i=0;i<s.length;i++)d.setUint8(o+i,s.charCodeAt(i))};
@@ -312,7 +313,7 @@ $('go').onclick=async()=>{
   if(!audio){status('Primero sube tu grabación.',true);return}$('go').disabled=true;
   try{out=await render();const blob=wav(out.L,out.R);if(url)URL.revokeObjectURL(url);url=URL.createObjectURL(blob);out.blob=blob;
     const pl=$('player');pl.src=url;dirty=false;$('dl').disabled=false;
-    status(out.solo?'Listo: primero tu voz y luego cada voz añadida, por separado.':'Listo: toca reproducir para escuchar el coro.');
+    status(out.solo?'Listo: primero tu voz y luego cada voz añadida, por separado.':out.listen==='harm'?'Listo: solo las voces armonizadas, sin tu voz.':'Listo: toca reproducir para escuchar el coro.');
     pl.play().catch(()=>{});
   }catch(e){status('Algo falló al generar: '+e.message,true)}
   $('go').disabled=false;
@@ -334,7 +335,7 @@ $('dl').onclick=async()=>{if(!out)return;
     catch(e){status(e&&e.code==='declined'?'Descarga cancelada.':'No se pudo guardar aquí. Abre la página desde su dirección https para descargar el WAV.',e&&e.code!=='declined')}return}
   try{const a=document.createElement('a');a.href=url;a.download='armonia.wav';document.body.appendChild(a);a.click();a.remove();status('Descargando armonia.wav…')}
   catch(e){status('No se pudo descargar. Usa el menú ⋮ del reproductor.',true)}};
-['key','mode','exact','sound','tune','solo','leadg'].forEach(id=>$(id).addEventListener('input',()=>{dirty=true;draw()}));
+['key','mode','exact','sound','tune','listen','leadg'].forEach(id=>$(id).addEventListener('input',()=>{dirty=true;draw()}));
 VOICES.forEach(v=>{$('v_'+v.id).addEventListener('change',draw)});
 const pol=document.permissionsPolicy||document.featurePolicy;
 const micOK=!!(navigator.mediaDevices&&navigator.mediaDevices.getUserMedia&&window.MediaRecorder&&window.isSecureContext)&&!(pol&&pol.allowsFeature&&!pol.allowsFeature('microphone'));
