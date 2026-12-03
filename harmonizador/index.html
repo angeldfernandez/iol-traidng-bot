@@ -1,0 +1,318 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Armonizador de voces</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Sora:wght@600;700&family=Source+Sans+3:wght@400;600&display=swap" rel="stylesheet">
+<style>
+/* VOICE: escenario de ensayo nocturno, directo y alentador
+   IDEA: la hoja de partes de un coro / multipista: cada voz es una línea de color sobre el pentagrama de la tonalidad
+   PICTURE: el rollo de notas grande arriba, melodía en blanco y voces en color
+   COLOUR and TYPE: fondo índigo profundo, apoyo violeta, acento ámbar-coral; Sora + Source Sans 3
+   LAYOUT: una columna en el celular; rollo arriba, controles en tarjetas debajo, en dos columnas en pantallas anchas */
+:root{color-scheme:dark;--bg:#120e2b;--panel:#1d1842;--line:#342d66;--ink:#f3f0ff;--mute:#b3abd9;--acc:#ff8a5c}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 "Source Sans 3",system-ui,sans-serif;overflow-x:clip}
+.band{padding:clamp(20px,4vw,48px) max(5vw,16px);max-width:1240px;margin:0 auto}
+h1{font:700 clamp(30px,6vw,48px)/1.05 Sora,sans-serif;margin:0 0 8px;text-wrap:balance}
+h2{font:600 19px/1.2 Sora,sans-serif;margin:0 0 12px}
+.lead{color:var(--mute);margin:0 0 18px;max-width:62ch}
+.fig{position:relative;height:clamp(260px,46vh,440px);background:#0b0820;border:1px solid var(--line);border-radius:14px;overflow:hidden}
+.fig>canvas{position:absolute;inset:0;width:100%;height:100%}
+.legend{display:flex;flex-wrap:wrap;gap:6px 14px;margin:10px 0 0;font-size:14px;color:var(--mute)}
+.legend i{display:inline-block;width:14px;height:4px;border-radius:2px;margin-right:6px;vertical-align:middle}
+.grid{display:grid;gap:16px;grid-template-columns:minmax(0,1fr)}
+@media(min-width:860px){.grid{grid-template-columns:minmax(0,1fr) minmax(0,1fr)}}
+.card{background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:18px}
+.row{display:flex;flex-wrap:wrap;gap:10px;align-items:center}
+button,.btn{font:600 16px/1 "Source Sans 3",sans-serif;min-height:46px;padding:0 18px;border-radius:999px;border:1px solid var(--line);background:#2a2360;color:var(--ink);cursor:pointer;display:inline-flex;align-items:center;gap:8px}
+button.main{background:var(--acc);border-color:var(--acc);color:#2a1206}
+button.rec.on{background:#e8364f;border-color:#e8364f;animation:pulse 1.2s infinite}
+@keyframes pulse{50%{opacity:.7}}
+@media(prefers-reduced-motion:reduce){button.rec.on{animation:none}}
+button:disabled{opacity:.45;cursor:default}
+button:focus-visible,.btn:focus-within,select:focus-visible,input:focus-visible{outline:3px solid var(--acc);outline-offset:2px}
+select{font:16px "Source Sans 3",sans-serif;min-height:46px;padding:0 12px;border-radius:10px;background:#120e2b;color:var(--ink);border:1px solid var(--line)}
+label{color:var(--mute);font-size:15px}
+.field{display:grid;gap:4px}
+.voices{display:grid;gap:6px;margin:0;padding:0;list-style:none}
+.voices li{display:grid;grid-template-columns:auto minmax(0,1fr) minmax(80px,140px);gap:10px;align-items:center;min-height:44px}
+.voices input[type=checkbox],.opt input{width:22px;height:22px;accent-color:var(--acc)}
+.sw{display:inline-block;width:12px;height:12px;border-radius:50%;margin-right:8px}
+input[type=range]{width:100%;accent-color:var(--acc)}
+.opt{display:flex;gap:10px;align-items:center;min-height:40px;color:var(--ink)}
+#status{min-height:1.5em;margin:12px 0 0;color:var(--mute)}
+#status.err{color:#ff9fae}
+audio{width:100%;margin-top:12px}
+.hint{font-size:14px;color:var(--mute);margin:10px 0 0}
+#file{position:absolute;width:1px;height:1px;opacity:0}
+</style>
+</head>
+<body>
+<header class="band" style="padding-bottom:0">
+  <h1>Armonizador de voces</h1>
+  <p class="lead">Canta una melodía, elige la tonalidad y tu voz se convierte en coro: segunda, tercera, quinta, sexta u octava, siempre dentro de la escala.</p>
+</header>
+<main class="band" style="padding-top:12px">
+  <div class="fig"><canvas id="roll" aria-label="Notas de la melodía y de las voces generadas"></canvas></div>
+  <div class="legend" id="legend"></div>
+  <p id="status">Cargando melodía de ejemplo…</p>
+
+  <div class="grid" style="margin-top:16px">
+    <section class="card">
+      <h2>1 · Tu melodía</h2>
+      <div class="row">
+        <button class="rec" id="rec" type="button">Grabar con el micrófono</button>
+        <label class="btn" for="file">Subir audio o grabar con el teléfono<input type="file" id="file" accept="audio/*" capture></label>
+        <button id="demo" type="button">Ejemplo</button>
+      </div>
+      <p class="hint">Canta una sola voz, cerca del micrófono y sin música de fondo. Si el botón de micrófono no funciona aquí, usa «Subir audio»: en el celular abre la grabadora.</p>
+    </section>
+
+    <section class="card">
+      <h2>2 · Tonalidad</h2>
+      <div class="row">
+        <div class="field"><label for="key">Tónica</label><select id="key"></select></div>
+        <div class="field"><label for="mode">Escala</label><select id="mode"></select></div>
+        <button id="detect" type="button" style="align-self:end">Detectar</button>
+      </div>
+      <p class="hint" id="keyinfo"></p>
+    </section>
+
+    <section class="card">
+      <h2>3 · Voces</h2>
+      <ul class="voices" id="voices"></ul>
+    </section>
+
+    <section class="card">
+      <h2>4 · Escuchar</h2>
+      <div class="field"><label for="sound">Sonido de las voces</label>
+        <select id="sound"><option value="voice">Tu propia voz transpuesta</option><option value="synth">Sintetizador guía (para aprender cada voz)</option></select></div>
+      <div class="field" style="margin-top:10px"><label for="leadg">Volumen de la voz principal</label><input type="range" id="leadg" min="0" max="1" step="0.05" value="0.9"></div>
+      <label class="opt"><input type="checkbox" id="exact" checked>Afinar exactamente las voces añadidas</label>
+      <label class="opt"><input type="checkbox" id="tune">Afinar también la voz principal</label>
+      <label class="opt"><input type="checkbox" id="solo">Escuchar cada voz por separado (una tras otra)</label>
+      <div class="row" style="margin-top:10px">
+        <button class="main" id="go" type="button">Generar armonía</button>
+        <button id="dl" type="button" disabled>Descargar WAV</button>
+      </div>
+      <audio id="player" controls></audio>
+    </section>
+  </div>
+</main>
+<script>
+{
+const $=id=>document.getElementById(id);
+const NAMES=['Do','Do#','Re','Mib','Mi','Fa','Fa#','Sol','Lab','La','Sib','Si'];
+const MODES={'Mayor':[0,2,4,5,7,9,11],'Menor natural':[0,2,3,5,7,8,10],'Menor armónica':[0,2,3,5,7,8,11],'Dórico':[0,2,3,5,7,9,10],'Mixolidio':[0,2,4,5,7,9,10]};
+const VOICES=[
+ {id:'2u',name:'2da arriba',steps:1,col:'#7ee0c3'},
+ {id:'3u',name:'3ra arriba',steps:2,col:'#ff8a5c',on:true},
+ {id:'4u',name:'4ta arriba',steps:3,col:'#ffd166'},
+ {id:'5u',name:'5ta arriba',steps:4,col:'#f78fb3'},
+ {id:'6u',name:'6ta arriba',steps:5,col:'#9bd0ff'},
+ {id:'8u',name:'Octava arriba',steps:7,col:'#c8b6ff'},
+ {id:'3d',name:'3ra abajo',steps:-2,col:'#a3e635'},
+ {id:'5d',name:'5ta abajo',steps:-4,col:'#fb7185'},
+ {id:'6d',name:'6ta abajo',steps:-5,col:'#5eead4',on:true},
+ {id:'8d',name:'Octava abajo',steps:-7,col:'#fda4af'}];
+
+$('key').innerHTML=NAMES.map((n,i)=>`<option value="${i}">${n}</option>`).join('');
+$('mode').innerHTML=Object.keys(MODES).map(m=>`<option>${m}</option>`).join('');
+$('voices').innerHTML=VOICES.map(v=>`<li><input type="checkbox" id="v_${v.id}" ${v.on?'checked':''} aria-label="${v.name}"><label for="v_${v.id}" style="color:var(--ink)"><span class="sw" style="background:${v.col}"></span>${v.name}</label><input type="range" id="g_${v.id}" min="0" max="1" step="0.05" value="0.7" aria-label="Volumen ${v.name}"></li>`).join('');
+
+let audio=null, sr=44100, trk=null, out=null, dirty=true;
+const status=(t,err)=>{$('status').textContent=t;$('status').className=err?'err':''};
+const tick=()=>new Promise(r=>setTimeout(r,30));
+const scale=()=>({root:+$('key').value,iv:MODES[$('mode').value]});
+const active=()=>VOICES.filter(v=>$('v_'+v.id).checked);
+
+/* ---------- Detección de altura (YIN) ---------- */
+function analyze(x,rate){
+  const f=Math.max(1,Math.round(rate/16000)),dsr=rate/f,n=Math.floor(x.length/f),d=new Float32Array(n);
+  for(let i=0;i<n;i++){let s=0;for(let k=0;k<f;k++)s+=x[i*f+k];d[i]=s/f}
+  const W=Math.round(dsr*.032),hop=Math.round(dsr*.01),tMin=Math.floor(dsr/1100),tMax=Math.ceil(dsr/65);
+  const L=Math.max(1,Math.floor((n-W-tMax)/hop)),midi=new Float32Array(L).fill(NaN),rms=new Float32Array(L),df=new Float32Array(tMax+2);
+  let mx=1e-9;
+  for(let fr=0;fr<L;fr++){const o=fr*hop;let e=0;for(let j=0;j<W;j++)e+=(d[o+j]||0)**2;rms[fr]=Math.sqrt(e/W);if(rms[fr]>mx)mx=rms[fr]}
+  for(let fr=0;fr<L;fr++){
+    if(rms[fr]<mx*.06)continue;
+    const o=fr*hop;let run=0;df[0]=1;
+    for(let t=1;t<=tMax+1;t++){let s=0;for(let j=0;j<W;j++){const v=d[o+j]-d[o+j+t];s+=v*v}run+=s;df[t]=run?s*t/run:1}
+    let tau=-1;
+    for(let t=tMin;t<=tMax;t++)if(df[t]<.15){while(t<tMax&&df[t+1]<df[t])t++;tau=t;break}
+    if(tau<1)continue;
+    const a=df[tau-1],b=df[tau],c=df[tau+1],den=a-2*b+c,p=tau+(den?(a-c)/(2*den):0);
+    midi[fr]=69+12*Math.log2(dsr/p/440);
+  }
+  const sm=new Float32Array(L).fill(NaN);
+  for(let i=0;i<L;i++){if(isNaN(midi[i]))continue;const w=[];for(let k=-2;k<=2;k++){const v=midi[i+k];if(v===v&&v!==undefined)w.push(v)}w.sort((p,q)=>p-q);sm[i]=w[w.length>>1]}
+  for(let i=0;i<L;){if(isNaN(sm[i])){i++;continue}let j=i;while(j<L&&!isNaN(sm[j]))j++;if(j-i<4)for(let k=i;k<j;k++)sm[k]=NaN;i=j}
+  return {midi:sm,rms,maxRms:mx,hopS:hop*f,off:W*f/2,L};
+}
+const frameAt=s=>Math.min(trk.L-1,Math.max(0,Math.round((s-trk.off)/trk.hopS)));
+
+/* ---------- Teoría: escala y grados ---------- */
+function snap(m,{root,iv}){const n7=iv.length,base=Math.floor((m-root)/12);let best=null,bd=1e9;
+  for(let o=base-1;o<=base+1;o++)for(let i=0;i<n7;i++){const n=root+12*o+iv[i],dd=Math.abs(n-m);if(dd<bd){bd=dd;best={g:o*n7+i,n}}}return best}
+function degNote(g,{root,iv}){const n7=iv.length,o=Math.floor(g/n7);return root+12*o+iv[g-o*n7]}
+function shiftTrack(steps,sc,exact){
+  const s=new Float32Array(trk.L);let cur=0;
+  for(let i=0;i<trk.L;i++){const m=trk.midi[i];if(isNaN(m)){s[i]=cur;continue}
+    const q=snap(m,sc),want=degNote(q.g+steps,sc)-(exact?m:q.n);
+    cur=i>0&&!isNaN(trk.midi[i-1])?cur+(want-cur)*.5:want;s[i]=cur}
+  return s;
+}
+function detectKey(){
+  const maj=[6.35,2.23,3.48,2.33,4.38,4.09,2.52,5.19,2.39,3.66,2.29,2.88],min=[6.33,2.68,3.52,5.38,2.6,3.53,2.54,4.75,3.98,2.69,3.34,3.17];
+  const h=new Array(12).fill(0);for(let i=0;i<trk.L;i++){const m=trk.midi[i];if(!isNaN(m))h[((Math.round(m)%12)+12)%12]+=trk.rms[i]}
+  const corr=(p,r)=>{const mh=h.reduce((a,b)=>a+b)/12,mp=p.reduce((a,b)=>a+b)/12;let a=0,b=0,c=0;for(let i=0;i<12;i++){const x=h[(i+r)%12]-mh,y=p[i]-mp;a+=x*y;b+=x*x;c+=y*y}return a/Math.sqrt(b*c||1)};
+  let best={r:0,mode:'Mayor',c:-2};for(let r=0;r<12;r++){const a=corr(maj,r),b=corr(min,r);if(a>best.c)best={r,mode:'Mayor',c:a};if(b>best.c)best={r,mode:'Menor natural',c:b}}
+  $('key').value=best.r;$('mode').value=best.mode;$('keyinfo').textContent=`Tonalidad sugerida: ${NAMES[best.r]} ${best.mode.toLowerCase()}. Puedes cambiarla.`;
+}
+
+/* ---------- Transposición TD-PSOLA (conserva el timbre de la voz) ---------- */
+function psola(x,shift,uvGain){
+  const N=x.length,y=new Float32Array(N),w=new Float32Array(N),uv=Math.round(sr*.005);
+  const per=s=>{const m=trk.midi[frameAt(s)];return isNaN(m)?0:sr/(440*2**((m-69)/12))};
+  const marks=[];let a=0;
+  while(a<N){marks.push(a);const p=per(a);if(!p){a+=uv;continue}
+    const lo=Math.round(a+.8*p),hi=Math.min(N-1,Math.round(a+1.2*p));let b=Math.round(a+p),bv=-1e9;
+    for(let i=lo;i<=hi;i++)if(x[i]>bv){bv=x[i];b=i}a=Math.max(b,a+1)}
+  let t=0,k=0;
+  while(t<N){
+    while(k+1<marks.length&&Math.abs(marks[k+1]-t)<=Math.abs(marks[k]-t))k++;
+    const am=marks[k],p=per(am),hw=p?Math.round(p):uv,g=p?1:uvGain,step=p?p/2**(shift[frameAt(am)]/12):uv,tc=Math.round(t);
+    for(let j=-hw;j<=hw;j++){const si=am+j,ti=tc+j;if(si<0||si>=N||ti<0||ti>=N)continue;const wv=.5+.5*Math.cos(Math.PI*j/hw);y[ti]+=x[si]*wv*g;w[ti]+=wv}
+    t+=Math.max(1,step);
+  }
+  for(let i=0;i<N;i++)y[i]/=Math.max(w[i],1);
+  return y;
+}
+function synthVoice(shift){
+  const N=audio.length,y=new Float32Array(N);let ph=0,env=0,f=220;
+  for(let i=0;i<N;i++){const fr=frameAt(i),m=trk.midi[fr],on=!isNaN(m);
+    env+=((on?trk.rms[fr]/trk.maxRms:0)-env)*.002;if(on)f=440*2**((m+shift[fr]-69)/12);
+    ph+=2*Math.PI*f/sr;if(ph>6283.18)ph-=6283.18;
+    y[i]=.5*env*(Math.sin(ph)+.4*Math.sin(2*ph)+.18*Math.sin(3*ph)+.08*Math.sin(4*ph))}
+  return y;
+}
+
+/* ---------- Mezcla ---------- */
+async function render(){
+  const sc=scale(),vs=active(),N=audio.length,synth=$('sound').value==='synth',solo=$('solo').checked;
+  const parts=[];
+  const lead=$('tune').checked?psola(audio,shiftTrack(0,sc,true),1):audio;
+  parts.push({y:lead,g:+$('leadg').value,pan:0,d:0});
+  for(let i=0;i<vs.length;i++){
+    status(`Generando ${vs[i].name}… (${i+1}/${vs.length})`);await tick();
+    const v=vs[i],sh=shiftTrack(v.steps,sc,$('exact').checked);
+    const y=synth?synthVoice(sh):psola(audio,sh,.3);
+    parts.push({y,g:+$('g_'+v.id).value,pan:vs.length===1?.35:-.6+1.2*i/(vs.length-1),d:synth?0:Math.round(sr*(.012+.008*i))});
+  }
+  const segs=solo?parts.length:1,gap=Math.round(sr*.4),T=segs*N+(segs-1)*gap;
+  const L=new Float32Array(T),R=new Float32Array(T);
+  parts.forEach((p,pi)=>{const base=solo?pi*(N+gap):0,gl=Math.cos((p.pan+1)*Math.PI/4)*p.g,gr=Math.sin((p.pan+1)*Math.PI/4)*p.g;
+    for(let i=0;i<N;i++){const j=base+i+p.d;if(j>=T)break;const s=p.y[i];L[j]+=s*gl;R[j]+=s*gr}});
+  let pk=1e-9;for(let i=0;i<T;i++)pk=Math.max(pk,Math.abs(L[i]),Math.abs(R[i]));
+  const k=.95/pk;for(let i=0;i<T;i++){L[i]*=k;R[i]*=k}
+  return {L,R,solo,segs,N,gap};
+}
+function wav(L,R){
+  const n=L.length,b=new ArrayBuffer(44+n*4),d=new DataView(b),w=(o,s)=>{for(let i=0;i<s.length;i++)d.setUint8(o+i,s.charCodeAt(i))};
+  w(0,'RIFF');d.setUint32(4,36+n*4,true);w(8,'WAVE');w(12,'fmt ');d.setUint32(16,16,true);d.setUint16(20,1,true);d.setUint16(22,2,true);
+  d.setUint32(24,sr,true);d.setUint32(28,sr*4,true);d.setUint16(32,4,true);d.setUint16(34,16,true);w(36,'data');d.setUint32(40,n*4,true);
+  for(let i=0,o=44;i<n;i++,o+=4){d.setInt16(o,Math.max(-1,Math.min(1,L[i]))*32767,true);d.setInt16(o+2,Math.max(-1,Math.min(1,R[i]))*32767,true)}
+  return new Blob([b],{type:'audio/wav'});
+}
+
+/* ---------- Rollo de notas ---------- */
+const cv=$('roll'),cx=cv.getContext('2d');
+function draw(){
+  const r=cv.getBoundingClientRect(),dpr=devicePixelRatio||1;cv.width=r.width*dpr;cv.height=r.height*dpr;cx.setTransform(dpr,0,0,dpr,0,0);
+  const W=r.width,H=r.height;cx.clearRect(0,0,W,H);
+  if(!trk){return}
+  const sc=scale(),vs=active(),series=[{col:'#ffffff',lw:4,v:Array.from(trk.midi)}];
+  vs.forEach(v=>{const sh=shiftTrack(v.steps,sc,$('exact').checked);series.push({col:v.col,lw:3,v:Array.from(trk.midi,(m,i)=>isNaN(m)?NaN:m+sh[i])})});
+  let lo=1e9,hi=-1e9;series.forEach(s=>s.v.forEach(m=>{if(!isNaN(m)){lo=Math.min(lo,m);hi=Math.max(hi,m)}}));
+  if(lo>hi){lo=55;hi=72}lo=Math.floor(lo)-2;hi=Math.ceil(hi)+2;
+  const padL=W<520?34:46,y=m=>H-10-(m-lo)/(hi-lo)*(H-20),x=i=>padL+i/(trk.L-1)*(W-padL-8);
+  const step=Math.max(1,Math.ceil((hi-lo)/(H/14)));
+  cx.font='12px "Source Sans 3",sans-serif';cx.textBaseline='middle';
+  for(let m=lo;m<=hi;m++){const pc=((m-sc.root)%12+12)%12,inS=sc.iv.includes(pc),ton=pc===0;
+    if(!inS)continue;cx.fillStyle=ton?'rgba(255,138,92,.16)':'rgba(255,255,255,.05)';cx.fillRect(padL,y(m)-1,W-padL,ton?2:1);
+    if(ton||(m-lo)%step===0){cx.fillStyle=ton?'#ff8a5c':'#8c84b8';cx.fillText(NAMES[((m%12)+12)%12]+(Math.floor(m/12)-1),4,y(m))}}
+  series.forEach(s=>{cx.strokeStyle=s.col;cx.lineWidth=s.lw;cx.lineCap='round';cx.lineJoin='round';cx.beginPath();let pen=false;
+    s.v.forEach((m,i)=>{if(isNaN(m)){pen=false;return}if(pen)cx.lineTo(x(i),y(m));else{cx.moveTo(x(i),y(m));pen=true}});cx.stroke()});
+  const pl=$('player');
+  if(out&&!pl.paused){let t=pl.currentTime*sr;if(out.solo)t=t%(out.N+out.gap);const px=x(frameAt(t));cx.fillStyle='#ffd166';cx.fillRect(px-1,0,2,H)}
+  $('legend').innerHTML=`<span><i style="background:#fff"></i>Tu melodía</span>`+vs.map(v=>`<span><i style="background:${v.col}"></i>${v.name}</span>`).join('');
+}
+const ro=new ResizeObserver(draw);ro.observe(cv);
+(function loop(){if(!$('player').paused)draw();requestAnimationFrame(loop)})();
+
+/* ---------- Entrada de audio ---------- */
+async function useSamples(x,rate,label){
+  sr=rate;let pk=1e-9;for(const v of x)pk=Math.max(pk,Math.abs(v));
+  const lim=Math.min(x.length,rate*60);audio=new Float32Array(lim);for(let i=0;i<lim;i++)audio[i]=x[i]*.9/pk;
+  status('Analizando las notas…');await tick();
+  trk=analyze(audio,sr);const voiced=trk.midi.filter(m=>!isNaN(m)).length;
+  if(voiced<10){status('No se detectó una melodía clara. Prueba cantando más fuerte, una sola voz y sin ruido de fondo.',true);draw();return}
+  detectKey();out=null;dirty=true;$('dl').disabled=true;$('player').removeAttribute('src');draw();
+  status(`${label}: ${(audio.length/sr).toFixed(1)} s analizados. Revisa la tonalidad, elige voces y toca «Generar armonía».`);
+}
+async function decode(ab,label){
+  try{status('Leyendo el audio…');const AC=window.AudioContext||window.webkitAudioContext,ac=new AC();
+    const b=await new Promise((res,rej)=>{const p=ac.decodeAudioData(ab,res,rej);if(p&&p.catch)p.catch(rej)});
+    const x=new Float32Array(b.length);for(let c=0;c<b.numberOfChannels;c++){const d=b.getChannelData(c);for(let i=0;i<x.length;i++)x[i]+=d[i]/b.numberOfChannels}
+    ac.close&&ac.close();await useSamples(x,b.sampleRate,label);
+  }catch(e){status('No pude leer ese archivo de audio. Prueba con WAV, MP3 o M4A.',true)}
+}
+$('file').onchange=e=>{const f=e.target.files[0];if(f)f.arrayBuffer().then(ab=>decode(ab,f.name));e.target.value=''};
+let mr=null;
+$('rec').onclick=async()=>{
+  if(mr&&mr.state==='recording'){mr.stop();return}
+  try{
+    const st=await navigator.mediaDevices.getUserMedia({audio:{echoCancellation:false,noiseSuppression:false,autoGainControl:false}});
+    const ch=[];mr=new MediaRecorder(st);mr.ondataavailable=e=>ch.push(e.data);
+    mr.onstop=async()=>{st.getTracks().forEach(t=>t.stop());$('rec').classList.remove('on');$('rec').textContent='Grabar con el micrófono';
+      await decode(await new Blob(ch,{type:mr.mimeType}).arrayBuffer(),'Grabación')};
+    mr.start();$('rec').classList.add('on');$('rec').textContent='Detener grabación';status('Grabando… canta tu melodía y toca «Detener grabación».');
+  }catch(e){status('El micrófono no está disponible en esta vista. Usa «Subir audio o grabar con el teléfono», o abre la página desde su dirección https.',true)}
+};
+function demo(){
+  const rate=44100,notes=[[60,.5],[64,.5],[67,.5],[65,.35],[64,.35],[62,.6],[64,.45],[65,.45],[67,.9],[69,.45],[67,.45],[65,.45],[64,.45],[62,.5],[60,1.1]];
+  const tot=notes.reduce((a,n)=>a+n[1],0)+.4,x=new Float32Array(Math.round(tot*rate)),F=[[730,90],[1090,110],[2440,170]];
+  let t0=Math.round(.2*rate),ph=0;
+  for(const [m,dur] of notes){const n=Math.round(dur*rate),f0=440*2**((m-69)/12);
+    for(let i=0;i<n;i++){const tt=i/rate,vib=tt>.15?.25*Math.sin(2*Math.PI*5.5*tt):0,f=f0*2**(vib/12);ph+=2*Math.PI*f/rate;
+      const env=Math.min(1,tt/.03)*Math.min(1,(dur-tt)/.05);let s=0;
+      for(let h=1;h*f0<4500;h++){let a=0;for(const [c,bw] of F)a+=1/(1+((h*f0-c)/bw)**2);s+=a/h*Math.sin(h*ph)}
+      x[t0+i]=s*env}
+    t0+=n}
+  return useSamples(x,rate,'Melodía de ejemplo (Do mayor)');
+}
+$('demo').onclick=demo;
+
+/* ---------- Generar y descargar ---------- */
+let url=null;
+$('go').onclick=async()=>{
+  if(!audio)return;$('go').disabled=true;
+  try{out=await render();const blob=wav(out.L,out.R);if(url)URL.revokeObjectURL(url);url=URL.createObjectURL(blob);out.blob=blob;
+    const pl=$('player');pl.src=url;dirty=false;$('dl').disabled=false;
+    status(out.solo?'Listo: primero tu voz y luego cada voz añadida, por separado.':'Listo: toca reproducir para escuchar el coro.');
+    pl.play().catch(()=>{});
+  }catch(e){status('Algo falló al generar: '+e.message,true)}
+  $('go').disabled=false;
+};
+$('dl').onclick=()=>{if(!out)return;try{const a=document.createElement('a');a.href=url;a.download='armonia.wav';document.body.appendChild(a);a.click();a.remove()}catch(e){}
+  status('Si la descarga no empieza (por ejemplo dentro de la vista de Claude), usa el menú ⋮ del reproductor o abre la página desde su dirección https.')};
+['key','mode','exact','sound','tune','solo','leadg'].forEach(id=>$(id).addEventListener('input',()=>{dirty=true;draw()}));
+VOICES.forEach(v=>{$('v_'+v.id).addEventListener('change',draw)});
+demo();
+}
+</script>
+</body>
+</html>
