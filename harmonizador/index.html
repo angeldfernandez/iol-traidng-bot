@@ -307,8 +307,23 @@ $('go').onclick=async()=>{
   }catch(e){status('Algo falló al generar: '+e.message,true)}
   $('go').disabled=false;
 };
-$('dl').onclick=()=>{if(!out)return;try{const a=document.createElement('a');a.href=url;a.download='armonia.wav';document.body.appendChild(a);a.click();a.remove()}catch(e){}
-  status('Si la descarga no empieza (por ejemplo dentro de la vista de Claude), usa el menú ⋮ del reproductor o abre la página desde su dirección https.')};
+let dls=null;
+if(window.claude&&claude.use)claude.use('downloads').then(d=>{dls=d}).catch(()=>{});
+function zip(name,u8){ /* ZIP sin compresión con un solo archivo */
+  const crcT=[];for(let n=0;n<256;n++){let c=n;for(let k=0;k<8;k++)c=c&1?0xEDB88320^(c>>>1):c>>>1;crcT[n]=c>>>0}
+  let crc=-1;for(let i=0;i<u8.length;i++)crc=crcT[(crc^u8[i])&255]^(crc>>>8);crc=(crc^-1)>>>0;
+  const nm=new TextEncoder().encode(name),n=u8.length;
+  const lh=new DataView(new ArrayBuffer(30)),ch=new DataView(new ArrayBuffer(46)),ed=new DataView(new ArrayBuffer(22));
+  lh.setUint32(0,0x04034b50,true);lh.setUint16(4,20,true);lh.setUint32(14,crc,true);lh.setUint32(18,n,true);lh.setUint32(22,n,true);lh.setUint16(26,nm.length,true);
+  ch.setUint32(0,0x02014b50,true);ch.setUint16(4,20,true);ch.setUint16(6,20,true);ch.setUint32(16,crc,true);ch.setUint32(20,n,true);ch.setUint32(24,n,true);ch.setUint16(28,nm.length,true);
+  const cdOff=30+nm.length+n;ed.setUint32(0,0x06054b50,true);ed.setUint16(8,1,true);ed.setUint16(10,1,true);ed.setUint32(12,46+nm.length,true);ed.setUint32(16,cdOff,true);
+  return new Blob([lh,nm,u8,ch,nm,ed],{type:'application/zip'});
+}
+$('dl').onclick=async()=>{if(!out)return;
+  if(dls){try{const u8=new Uint8Array(await out.blob.arrayBuffer());await dls.save({filename:'armonia.zip',data:zip('armonia.wav',u8)});status('Guardado: armonia.zip contiene armonia.wav.')}
+    catch(e){status(e&&e.code==='declined'?'Descarga cancelada.':'No se pudo guardar aquí. Abre la página desde su dirección https para descargar el WAV.',e&&e.code!=='declined')}return}
+  try{const a=document.createElement('a');a.href=url;a.download='armonia.wav';document.body.appendChild(a);a.click();a.remove();status('Descargando armonia.wav…')}
+  catch(e){status('No se pudo descargar. Usa el menú ⋮ del reproductor.',true)}};
 ['key','mode','exact','sound','tune','solo','leadg'].forEach(id=>$(id).addEventListener('input',()=>{dirty=true;draw()}));
 VOICES.forEach(v=>{$('v_'+v.id).addEventListener('change',draw)});
 demo();
