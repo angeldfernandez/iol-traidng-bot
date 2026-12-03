@@ -47,6 +47,7 @@ input[type=range]{width:100%;accent-color:var(--acc)}
 #status.err{color:#ff9fae}
 audio{width:100%;margin-top:12px}
 .hint{font-size:14px;color:var(--mute);margin:10px 0 0}
+[hidden]{display:none!important}
 #file{position:absolute;width:1px;height:1px;opacity:0}
 </style>
 </head>
@@ -58,17 +59,19 @@ audio{width:100%;margin-top:12px}
 <main class="band" style="padding-top:12px">
   <div class="fig"><canvas id="roll" aria-label="Notas de la melodía y de las voces generadas"></canvas></div>
   <div class="legend" id="legend"></div>
-  <p id="status">Cargando melodía de ejemplo…</p>
+  <p id="status">Sube tu grabación para empezar, o toca «Ejemplo» para probar.</p>
 
   <div class="grid" style="margin-top:16px">
     <section class="card">
       <h2>1 · Tu melodía</h2>
       <div class="row">
         <button class="rec" id="rec" type="button">Grabar con el micrófono</button>
-        <label class="btn" for="file">Subir audio o grabar con el teléfono<input type="file" id="file" accept="audio/*" capture></label>
+        <label class="btn" for="file">Subir mi grabación<input type="file" id="file" accept="audio/*,.m4a,.mp3,.wav,.ogg,.opus,.aac,.webm"></label>
         <button id="demo" type="button">Ejemplo</button>
       </div>
-      <p class="hint">Canta una sola voz, cerca del micrófono y sin música de fondo. Si el botón de micrófono no funciona aquí, usa «Subir audio»: en el celular abre la grabadora.</p>
+      <p class="hint" id="src">Ningún audio cargado todavía.</p>
+      <audio id="orig" controls hidden></audio>
+      <p class="hint" id="michint">Graba tu melodía con la grabadora o las notas de voz del teléfono (formato M4A, MP3 o WAV) y súbela con «Subir mi grabación». Canta una sola voz, cerca del micrófono y sin música de fondo.</p>
     </section>
 
     <section class="card">
@@ -95,7 +98,7 @@ audio{width:100%;margin-top:12px}
       <label class="opt"><input type="checkbox" id="tune">Afinar también la voz principal</label>
       <label class="opt"><input type="checkbox" id="solo">Escuchar cada voz por separado (una tras otra)</label>
       <div class="row" style="margin-top:10px">
-        <button class="main" id="go" type="button">Generar armonía</button>
+        <button class="main" id="go" type="button" disabled>Generar armonía</button>
         <button id="dl" type="button" disabled>Descargar WAV</button>
       </div>
       <audio id="player" controls></audio>
@@ -233,7 +236,7 @@ const cv=$('roll'),cx=cv.getContext('2d');
 function draw(){
   const r=cv.getBoundingClientRect(),dpr=devicePixelRatio||1;cv.width=r.width*dpr;cv.height=r.height*dpr;cx.setTransform(dpr,0,0,dpr,0,0);
   const W=r.width,H=r.height;cx.clearRect(0,0,W,H);
-  if(!trk){return}
+  if(!trk){cx.fillStyle='#8c84b8';cx.font='16px "Source Sans 3",sans-serif';cx.textAlign='center';cx.fillText('Aquí verás las notas de tu melodía y de cada voz',W/2,H/2);cx.textAlign='start';$('legend').innerHTML='';return}
   const sc=scale(),vs=active(),series=[{col:'#ffffff',lw:4,v:Array.from(trk.midi)}];
   vs.forEach(v=>{const sh=shiftTrack(v.steps,sc,$('exact').checked);series.push({col:v.col,lw:3,v:Array.from(trk.midi,(m,i)=>isNaN(m)?NaN:m+sh[i])})});
   let lo=1e9,hi=-1e9;series.forEach(s=>s.v.forEach(m=>{if(!isNaN(m)){lo=Math.min(lo,m);hi=Math.max(hi,m)}}));
@@ -254,23 +257,29 @@ const ro=new ResizeObserver(draw);ro.observe(cv);
 (function loop(){if(!$('player').paused)draw();requestAnimationFrame(loop)})();
 
 /* ---------- Entrada de audio ---------- */
+function reset(){audio=null;trk=null;out=null;$('go').disabled=true;$('dl').disabled=true;$('player').removeAttribute('src');$('orig').hidden=true;$('src').textContent='Ningún audio cargado todavía.';draw()}
+let origUrl=null;
+function showOrig(blob,label){if(origUrl)URL.revokeObjectURL(origUrl);origUrl=URL.createObjectURL(blob);$('orig').src=origUrl;$('orig').hidden=false;$('src').textContent='Audio cargado: '+label}
 async function useSamples(x,rate,label){
   sr=rate;let pk=1e-9;for(const v of x)pk=Math.max(pk,Math.abs(v));
   const lim=Math.min(x.length,rate*60);audio=new Float32Array(lim);for(let i=0;i<lim;i++)audio[i]=x[i]*.9/pk;
   status('Analizando las notas…');await tick();
   trk=analyze(audio,sr);const voiced=trk.midi.filter(m=>!isNaN(m)).length;
-  if(voiced<10){status('No se detectó una melodía clara. Prueba cantando más fuerte, una sola voz y sin ruido de fondo.',true);draw();return}
-  detectKey();out=null;dirty=true;$('dl').disabled=true;$('player').removeAttribute('src');draw();
-  status(`${label}: ${(audio.length/sr).toFixed(1)} s analizados. Revisa la tonalidad, elige voces y toca «Generar armonía».`);
+  if(voiced<10){reset();status('Cargué «'+label+'» pero no encontré una melodía clara. Prueba cantando más fuerte, una sola voz y sin ruido de fondo.',true);return}
+  detectKey();out=null;dirty=true;$('go').disabled=false;$('dl').disabled=true;$('player').removeAttribute('src');draw();
+  status(`«${label}»: ${(audio.length/sr).toFixed(1)} s analizados, ${Math.round(voiced/trk.L*100)}% con notas. Revisa la tonalidad, elige voces y toca «Generar armonía».`);
 }
-async function decode(ab,label){
+async function decode(ab,label,blob){
+  reset();if(blob)showOrig(blob,label);
   try{status('Leyendo el audio…');const AC=window.AudioContext||window.webkitAudioContext,ac=new AC();
     const b=await new Promise((res,rej)=>{const p=ac.decodeAudioData(ab,res,rej);if(p&&p.catch)p.catch(rej)});
     const x=new Float32Array(b.length);for(let c=0;c<b.numberOfChannels;c++){const d=b.getChannelData(c);for(let i=0;i<x.length;i++)x[i]+=d[i]/b.numberOfChannels}
     ac.close&&ac.close();await useSamples(x,b.sampleRate,label);
-  }catch(e){status('No pude leer ese archivo de audio. Prueba con WAV, MP3 o M4A.',true)}
+  }catch(e){reset();status('No pude leer «'+label+'». Este navegador no entiende ese formato (pasa con AMR o 3GP de algunas grabadoras Android). Cambia la grabadora a M4A, MP3 o WAV, o usa la app de notas de voz.',true)}
 }
-$('file').onchange=e=>{const f=e.target.files[0];if(f)f.arrayBuffer().then(ab=>decode(ab,f.name));e.target.value=''};
+const readAB=f=>f.arrayBuffer?f.arrayBuffer():new Promise((res,rej)=>{const fr=new FileReader();fr.onload=()=>res(fr.result);fr.onerror=rej;fr.readAsArrayBuffer(f)});
+$('file').onchange=e=>{const f=e.target.files[0];e.target.value='';if(!f){status('No se eligió ningún archivo.',true);return}
+  status('Recibí «'+f.name+'» ('+Math.round(f.size/1024)+' KB). Leyendo…');readAB(f).then(ab=>decode(ab,f.name,f)).catch(()=>status('No pude abrir el archivo.',true))};
 let mr=null;
 $('rec').onclick=async()=>{
   if(mr&&mr.state==='recording'){mr.stop();return}
@@ -278,9 +287,9 @@ $('rec').onclick=async()=>{
     const st=await navigator.mediaDevices.getUserMedia({audio:{echoCancellation:false,noiseSuppression:false,autoGainControl:false}});
     const ch=[];mr=new MediaRecorder(st);mr.ondataavailable=e=>ch.push(e.data);
     mr.onstop=async()=>{st.getTracks().forEach(t=>t.stop());$('rec').classList.remove('on');$('rec').textContent='Grabar con el micrófono';
-      await decode(await new Blob(ch,{type:mr.mimeType}).arrayBuffer(),'Grabación')};
+      const bl=new Blob(ch,{type:mr.mimeType});await decode(await readAB(bl),'Grabación del micrófono',bl)};
     mr.start();$('rec').classList.add('on');$('rec').textContent='Detener grabación';status('Grabando… canta tu melodía y toca «Detener grabación».');
-  }catch(e){status('El micrófono no está disponible en esta vista. Usa «Subir audio o grabar con el teléfono», o abre la página desde su dirección https.',true)}
+  }catch(e){status('El micrófono no está permitido en esta vista. Graba con la grabadora del teléfono y usa «Subir mi grabación».',true)}
 };
 function demo(){
   const rate=44100,notes=[[60,.5],[64,.5],[67,.5],[65,.35],[64,.35],[62,.6],[64,.45],[65,.45],[67,.9],[69,.45],[67,.45],[65,.45],[64,.45],[62,.5],[60,1.1]];
@@ -292,14 +301,15 @@ function demo(){
       for(let h=1;h*f0<4500;h++){let a=0;for(const [c,bw] of F)a+=1/(1+((h*f0-c)/bw)**2);s+=a/h*Math.sin(h*ph)}
       x[t0+i]=s*env}
     t0+=n}
-  return useSamples(x,rate,'Melodía de ejemplo (Do mayor)');
+  sr=rate;reset();showOrig(wav(x,x),'melodía de ejemplo (Do mayor), no es tu voz');
+  return useSamples(x,rate,'Melodía de ejemplo');
 }
 $('demo').onclick=demo;
 
 /* ---------- Generar y descargar ---------- */
 let url=null;
 $('go').onclick=async()=>{
-  if(!audio)return;$('go').disabled=true;
+  if(!audio){status('Primero sube tu grabación.',true);return}$('go').disabled=true;
   try{out=await render();const blob=wav(out.L,out.R);if(url)URL.revokeObjectURL(url);url=URL.createObjectURL(blob);out.blob=blob;
     const pl=$('player');pl.src=url;dirty=false;$('dl').disabled=false;
     status(out.solo?'Listo: primero tu voz y luego cada voz añadida, por separado.':'Listo: toca reproducir para escuchar el coro.');
@@ -326,7 +336,10 @@ $('dl').onclick=async()=>{if(!out)return;
   catch(e){status('No se pudo descargar. Usa el menú ⋮ del reproductor.',true)}};
 ['key','mode','exact','sound','tune','solo','leadg'].forEach(id=>$(id).addEventListener('input',()=>{dirty=true;draw()}));
 VOICES.forEach(v=>{$('v_'+v.id).addEventListener('change',draw)});
-demo();
+const pol=document.permissionsPolicy||document.featurePolicy;
+const micOK=!!(navigator.mediaDevices&&navigator.mediaDevices.getUserMedia&&window.MediaRecorder&&window.isSecureContext)&&!(pol&&pol.allowsFeature&&!pol.allowsFeature('microphone'));
+if(!micOK)$('rec').hidden=true;else $('michint').textContent='Toca «Grabar con el micrófono», canta y toca «Detener grabación». También puedes subir una grabación hecha con el teléfono (M4A, MP3 o WAV). Canta una sola voz, cerca del micrófono y sin música de fondo.';
+draw();
 }
 </script>
 </body>
